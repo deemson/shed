@@ -1,0 +1,61 @@
+# Porting shed from Rust to Zig
+
+This branch rewrites shed in Zig. The Rust version on `main` is the reference: the Zig version must behave the same unless this document says otherwise.
+
+## Zig version
+
+Pin Zig 0.17.1. Zig is not at 1.0, and its standard library changes between releases, so upgrade on purpose, not by accident.
+
+## What was checked before starting
+
+Each item below was built and run on Zig 0.17.1 in a throwaway prototype:
+
+- **Concurrent work with events.** Tasks started with `std.Io.Group.async` send events into a `std.Io.Queue`, and the caller collects them after `Group.await`. This replaces `tokio` and `mpsc`.
+- **Filesystem.** `std.Io.Dir.walk` and `std.Io.Dir.copyFile` work.
+- **YAML.** libyaml 0.2.7, compiled from source in `build.zig` and linked statically, parses manifests into Zig structs. The error messages match the ones serde gives today, and they report the line, the column, and the path in the document, such as `items[1]`.
+- **JSON schema.** A function that walks the manifest types at compile time writes the schema. It matched the Rust schema except for the two differences listed under [Decisions to make](#decisions-to-make).
+
+Present in the standard library, not yet tried:
+
+- `std.Io.Dir.realPath` to replace `canonicalize`.
+- `follow_symlinks: false` on file metadata calls to replace `symlink_metadata`.
+- `std.Io.Terminal` for colors. It has every style the report uses (red, cyan, blue, dim) and checks `NO_COLOR` and `CLICOLOR_FORCE`.
+
+## Rust dependencies and their replacements
+
+| Rust | Zig |
+|---|---|
+| `tokio`, `futures`, `async-walkdir` | `std.Io` (`Group`, `Queue`, `Dir`) |
+| `yaml_serde`, `serde` | libyaml through `addTranslateC`, plus a decoder that follows the shape of the Zig types |
+| `schemars` | a schema writer that walks the Zig types at compile time |
+| `serde_json` | `std.json` |
+| `clap` | a library, to be decided. Candidates: [yazap](https://github.com/prajwalch/yazap) and [zig-clap](https://github.com/Hejsil/zig-clap) |
+| `colored` | `std.Io.Terminal` |
+| `shellexpand` | written in shed: `~` at the start, `$VAR` and `${VAR}`, and an error that names an unset variable |
+| `path-clean` | `std.fs.path.resolveAlloc`: resolves `.` and `..` without touching the filesystem, and joins the parts in the same call |
+| `iradix` | `std.StringArrayHashMap`, with the keys sorted by `std.mem.sort` at the end. shed uses the radix tree only as a sorted map. Compare the keys one path part at a time (`std.fs.path.componentIterator`), not byte by byte, so the order matches the Rust version |
+| `thiserror` | Zig error sets, with details in tagged unions |
+| `build.rs` (version from `git describe`) | `build.zig`, passed to the code with `b.addOptions` |
+| `ratatui`, `ctrlc`, `tokio-util` | none: `main` lists them but does not use them |
+
+## Order of work
+
+1. **Build setup.** `build.zig` with libyaml, the version from `git describe`, and Zig pinned in `flake.nix`.
+2. **Phases, in the order a run goes through them.** Each phase takes plain data from the one before it, so each one can be ported and tested alone. Port the unit tests of each phase with it.
+   1. `manifest`: reading manifests and their includes, the YAML decoder, the schema.
+   2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
+   3. `scanning`: reading source metadata.
+   4. `execution`: creating directories and copying files.
+   5. `orchestration` and `reporting`. A `switch` in Zig with no `else` arm must handle every error variant, which keeps the rule that a new variant needs a decision at compile time.
+3. **Release.** Replace `cargo-dist` and the GitHub workflows. The targets stay the same: macOS and Linux (musl), on x86_64 and aarch64. Zig cross-compiles to all four from one machine.
+4. **Maybe: end-to-end tests.** Decide at the end whether these are worth having. If they are, port or replace `tests/put.rs`, which runs the binary on real files.
+
+## Memory
+
+The report takes ownership of the manifests and the events. In Zig, give each run an arena allocator and let everything that lives until the report is printed come from it.
+
+## Decisions to make
+
+- **`items: null` inside an item.** The Rust schema forbids it, but the Rust parser should accept it. The Zig schema writer allows null for every optional field. Either keep that, or add a way to mark this field.
+- **`"default": []` on the manifest's `items`.** Only the Zig schema writes it. It is correct, since the field defaults to an empty list.
+- **Error for a bad item.** serde reports `data did not match any variant of untagged enum ItemKind` and hides the real problem, such as a misspelled field. The Zig decoder can pick the variant from the YAML node (a string or a mapping) and report that variant's own error instead.
