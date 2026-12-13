@@ -42,14 +42,14 @@ Present in the standard library, not yet tried:
 
 ## Order of work
 
-1. **Build setup.** `build.zig` with libyaml, the version from `git describe`, and Zig pinned in `flake.nix`.
+1. **Build setup.** `build.zig` with libyaml and the version from `git describe`. Done.
 2. **Phases, in the order a run goes through them.** Each phase takes plain data from the one before it, so each one can be ported and tested alone. Port the unit tests of each phase with it.
    1. `manifest`: reading manifests and their includes, the YAML decoder, the schema.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
    3. `scanning`: reading source metadata.
    4. `execution`: creating directories and copying files.
    5. `orchestration` and `reporting`. A `switch` in Zig with no `else` arm must handle every error variant, which keeps the rule that a new variant needs a decision at compile time.
-3. **Release.** Replace `cargo-dist` and the GitHub workflows. The targets stay the same: macOS and Linux (musl), on x86_64 and aarch64. Zig cross-compiles to all four from one machine.
+3. **Release.** Replace `cargo-dist` and the GitHub workflows. The targets stay the same: macOS and Linux (musl), on x86_64 and aarch64. Zig cross-compiles to all four from one machine. Port `flake.nix` here as well: pin Zig 0.17.1, and fetch the dependencies in `build.zig.zon` ahead of the build, since Nix builds have no network. Do this on a machine with Nix.
 4. **Maybe: end-to-end tests.** Decide at the end whether these are worth having. If they are, port or replace `tests/put.rs`, which runs the binary on real files.
 
 ## Comments
