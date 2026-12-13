@@ -1,0 +1,11 @@
+const std = @import("std");
+const build_info = @import("build_info");
+const yaml_c = @import("yaml_c");
+
+pub fn main() void {
+    std.debug.print("shed {s}\n", .{build_info.version});
+}
+
+test "libyaml is linked" {
+    try std.testing.expectEqualStrings("0.2.7", std.mem.span(yaml_c.yaml_get_version_string()));
+}

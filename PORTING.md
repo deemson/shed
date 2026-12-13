@@ -52,6 +52,10 @@ Present in the standard library, not yet tried:
 3. **Release.** Replace `cargo-dist` and the GitHub workflows. The targets stay the same: macOS and Linux (musl), on x86_64 and aarch64. Zig cross-compiles to all four from one machine.
 4. **Maybe: end-to-end tests.** Decide at the end whether these are worth having. If they are, port or replace `tests/put.rs`, which runs the binary on real files.
 
+## Comments
+
+Comments in the Zig code describe the Zig code. They do not mention the Rust version, which this branch replaces.
+
 ## Memory
 
 The report takes ownership of the manifests and the events. In Zig, give each run an arena allocator and let everything that lives until the report is printed come from it.
