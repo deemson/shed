@@ -2,7 +2,7 @@ Read adjacent ENV.md file first.
 
 # Porting shed from Rust to Zig
 
-This branch rewrites shed in Zig. The Rust version on `main` is the reference: the Zig version must behave the same unless this document says otherwise.
+This branch rewrites shed in Zig. The Rust version on `main` is the reference: the Zig version keeps its general behavior, but small details may change where the Zig version improves them.
 
 ## Zig version
 

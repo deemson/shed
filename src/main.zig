@@ -9,3 +9,7 @@ pub fn main() void {
 test "libyaml is linked" {
     try std.testing.expectEqualStrings("0.2.7", std.mem.span(yaml_c.yaml_get_version_string()));
 }
+
+test {
+    _ = @import("manifest/yaml.zig");
+}

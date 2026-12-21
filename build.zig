@@ -48,7 +48,15 @@ pub fn build(b: *std.Build) void {
     run_cmd.addPassthruArgs();
     b.step("run", "Run shed").dependOn(&run_cmd.step);
 
-    const exe_tests = b.addTest(.{ .root_module = exe_module });
+    const test_filters = b.option(
+        []const []const u8,
+        "test-filter",
+        "Run only the tests whose name contains this text",
+    ) orelse &.{};
+    const exe_tests = b.addTest(.{
+        .root_module = exe_module,
+        .filters = test_filters,
+    });
     b.step("test", "Run unit tests").dependOn(&b.addRunArtifact(exe_tests).step);
 }
 
