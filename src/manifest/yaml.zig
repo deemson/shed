@@ -1,6 +1,6 @@
 test {
     _ = @import("./yaml/model.zig");
-    _ = @import("./yaml/parse.zig");
+    _ = @import("./yaml/load.zig");
 }
 
 // test "accepts full manifest" {
