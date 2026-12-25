@@ -10,3 +10,4 @@ pub const Event = model.Event;
 pub const Input = Resolver.Input;
 pub const ResolveError = Resolver.ResolveError;
 pub const resolve = @import("manifest/resolve.zig").resolve;
+pub const writeSchema = @import("manifest/yaml.zig").writeSchema;

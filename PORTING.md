@@ -49,7 +49,9 @@ Present in the standard library, not yet tried:
       - Done: the decoder's error messages no longer copy serde's. They read "expected A, found B" and use YAML's nouns, sequence and mapping, so `invalid type: unit value, expected a sequence` is now `expected a sequence, found null`. The depth limit reads `nested too deeply`.
       - Decided for the resolver: keep the events. Use root paths as given, like the Rust version. Report a missing root manifest as `not_found`, where the Rust version gives an I/O error.
       - Found in the standard library source: `std.Io.Queue.put` blocks while the queue is full (`std/Io.zig:2389`), and the number of includes is not known in advance. So the caller must collect events while the resolver runs, not after `Group.await`. `std.Io.async` may run the task before it returns (`std/Io.zig:2523`), so start the resolver with `std.Io.concurrent`, which can fail with `error.ConcurrencyUnavailable`.
-      - Left: the schema.
+      - Done: the schema writer (`src/yaml/schema.zig`), which walks the types at compile time and writes the JSON at run time. `writeSchema` in `src/manifest/yaml.zig` writes the manifest schema, and a test checks the whole output. Unlike the Rust version, properties and `$defs` come in declaration order, not sorted. See also [Decided for the schema](#decided-for-the-schema).
+      - Done: the tests of the YAML decoder moved from `src/yaml.zig` to `src/yaml/parse.zig`.
+      - Left: the `manifest schema` command, which waits for the CLI library.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
    3. `scanning`: reading source metadata.
    4. `execution`: creating directories and copying files.
