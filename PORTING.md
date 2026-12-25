@@ -1,5 +1,3 @@
-Read adjacent ENV.md file first.
-
 # Porting shed from Rust to Zig
 
 This branch rewrites shed in Zig. The Rust version on `main` is the reference: the Zig version keeps its general behavior, but small details may change where the Zig version improves them.
@@ -51,10 +49,6 @@ Present in the standard library, not yet tried:
    5. `orchestration` and `reporting`. A `switch` in Zig with no `else` arm must handle every error variant, which keeps the rule that a new variant needs a decision at compile time.
 3. **Release.** Replace `cargo-dist` and the GitHub workflows. The targets stay the same: macOS and Linux (musl), on x86_64 and aarch64. Zig cross-compiles to all four from one machine. Port `flake.nix` here as well: pin Zig 0.17.1, and fetch the dependencies in `build.zig.zon` ahead of the build, since Nix builds have no network. Do this on a machine with Nix.
 4. **Maybe: end-to-end tests.** Decide at the end whether these are worth having. If they are, port or replace `tests/put.rs`, which runs the binary on real files.
-
-## Comments
-
-Comments in the Zig code describe the Zig code. They do not mention the Rust version, which this branch replaces.
 
 ## Memory
 
