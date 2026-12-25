@@ -43,6 +43,8 @@ Present in the standard library, not yet tried:
 1. **Build setup.** `build.zig` with libyaml and the version from `git describe`. Done.
 2. **Phases, in the order a run goes through them.** Each phase takes plain data from the one before it, so each one can be ported and tested alone. Port the unit tests of each phase with it.
    1. `manifest`: reading manifests and their includes, the YAML decoder, the schema.
+      - Done: the YAML decoder (`src/yaml.zig`) and `load`, which turns the text of one manifest into a `Manifest` (`src/manifest/yaml.zig`). Unlike the Rust version, it reports every error in the text, not only the first, gives the specific error for a bad item, rejects null in `include`, and accepts a number as an item path.
+      - Left: the resolver, which reads manifest files and follows their includes, and the schema.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
    3. `scanning`: reading source metadata.
    4. `execution`: creating directories and copying files.
@@ -58,4 +60,3 @@ The report takes ownership of the manifests and the events. In Zig, give each ru
 
 - **`items: null` inside an item.** The Rust schema forbids it, but the Rust parser should accept it. The Zig schema writer allows null for every optional field. Either keep that, or add a way to mark this field.
 - **`"default": []` on the manifest's `items`.** Only the Zig schema writes it. It is correct, since the field defaults to an empty list.
-- **Error for a bad item.** serde reports `data did not match any variant of untagged enum ItemKind` and hides the real problem, such as a misspelled field. The Zig decoder can pick the variant from the YAML node (a string or a mapping) and report that variant's own error instead.
