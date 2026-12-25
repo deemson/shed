@@ -103,7 +103,7 @@ test "rejects invalid syntax" {
 
 test "rejects a wrong root type" {
     try expectDiagnostics(TestRoot, &.{
-        .{ .message = "invalid type: string \"bad\", expected an object" },
+        .{ .message = "expected a mapping, found the string \"bad\"" },
     }, "bad");
 }
 
@@ -113,7 +113,7 @@ test "reports every error" {
             .line = 0,
             .column = 7,
             .path = &.{.{ .field = "title" }},
-            .message = "invalid type: sequence, expected a string",
+            .message = "expected a string, found a sequence",
         },
         .{ .line = 1, .column = 0, .message = "duplicate field `title`" },
         .{
@@ -124,25 +124,25 @@ test "reports every error" {
         .{
             .line = 3,
             .column = 0,
-            .message = "invalid type: sequence, expected field identifier",
+            .message = "expected a field name, found a sequence",
         },
         .{
             .line = 4,
             .column = 6,
             .path = &.{.{ .field = "tags" }},
-            .message = "invalid type: unit value, expected a sequence",
+            .message = "expected a sequence, found null",
         },
         .{
             .line = 6,
             .column = 4,
             .path = &.{ .{ .field = "nodes" }, .{ .index = 0 } },
-            .message = "invalid type: sequence, expected a string or an object",
+            .message = "expected a string or a mapping, found a sequence",
         },
         .{
             .line = 7,
             .column = 10,
             .path = &.{ .{ .field = "nodes" }, .{ .index = 1 }, .{ .field = "name" } },
-            .message = "invalid type: unit value, expected a string",
+            .message = "expected a string, found null",
         },
         .{
             .line = 8,
@@ -175,5 +175,5 @@ test "stops at an alias cycle" {
         &diagnostics,
     ));
     try std.testing.expectEqual(1, diagnostics.items.len);
-    try std.testing.expectEqualStrings("recursion limit exceeded", diagnostics.items[0].message);
+    try std.testing.expectEqualStrings("nested too deeply", diagnostics.items[0].message);
 }

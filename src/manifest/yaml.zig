@@ -65,7 +65,7 @@ test "accepts full manifest" {
 }
 
 test "rejects non-object manifest" {
-    try expectError("invalid type: string \"bad\", expected an object", "bad");
+    try expectError("expected a mapping, found the string \"bad\"", "bad");
 }
 
 test "rejects unknown fields" {

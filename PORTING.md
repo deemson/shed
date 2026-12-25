@@ -12,8 +12,8 @@ Each item below was built and run on Zig 0.17.1 in a throwaway prototype:
 
 - **Concurrent work with events.** Tasks started with `std.Io.Group.async` send events into a `std.Io.Queue`, and the caller collects them after `Group.await`. This replaces `tokio` and `mpsc`.
 - **Filesystem.** `std.Io.Dir.walk` and `std.Io.Dir.copyFile` work.
-- **YAML.** libyaml 0.2.7, compiled from source in `build.zig` and linked statically, parses manifests into Zig structs. The error messages match the ones serde gives today, and they report the line, the column, and the path in the document, such as `items[1]`.
-- **JSON schema.** A function that walks the manifest types at compile time writes the schema. It matched the Rust schema except for the two differences listed under [Decisions to make](#decisions-to-make).
+- **YAML.** libyaml 0.2.7, compiled from source in `build.zig` and linked statically, parses manifests into Zig structs. The error messages matched the ones serde gives (since reworded, see `manifest` below), and they report the line, the column, and the path in the document, such as `items[1]`.
+- **JSON schema.** A function that walks the manifest types at compile time writes the schema. It matched the Rust schema except for the two differences listed under [Decided for the schema](#decided-for-the-schema).
 
 Present in the standard library, not yet tried:
 
@@ -45,10 +45,11 @@ Present in the standard library, not yet tried:
    1. `manifest`: reading manifests and their includes, the YAML decoder, the schema.
       - Done: the YAML decoder (`src/yaml.zig`) and `load`, which turns the text of one manifest into a `Manifest` (`src/manifest/yaml.zig`). Unlike the Rust version, it reports every error in the text, not only the first, gives the specific error for a bad item, rejects null in `include`, and accepts a number as an item path.
       - Done: the types for resolved manifests, errors and events (`src/manifest/model.zig`). A YAML error holds every diagnostic, not only the first.
-      - Started: the resolver (`src/manifest/Resolver.zig`). It reads the root files, parses them and sends events, but ignores `include`. It has not been compiled or run, nothing calls it, and its layout (a struct that stores the allocator, `io` and the event queue) is not approved yet.
-      - Decided for the resolver: keep the events. Use root paths as given, like the Rust version. Report a missing root manifest as `not_found`, where the Rust version gives an I/O error. No tests for now.
+      - Done: the resolver (`src/manifest/Resolver.zig`), with includes (`.yaml`, then `.yml`) and cycle detection. It is reached through `resolve` (`src/manifest/resolve.zig`) and re-exported from `src/manifest.zig`. The Rust tests are ported, with helpers in `src/manifest/testing.zig`. Unlike the Rust version, the read-error test expects `not_found`.
+      - Done: the decoder's error messages no longer copy serde's. They read "expected A, found B" and use YAML's nouns, sequence and mapping, so `invalid type: unit value, expected a sequence` is now `expected a sequence, found null`. The depth limit reads `nested too deeply`.
+      - Decided for the resolver: keep the events. Use root paths as given, like the Rust version. Report a missing root manifest as `not_found`, where the Rust version gives an I/O error.
       - Found in the standard library source: `std.Io.Queue.put` blocks while the queue is full (`std/Io.zig:2389`), and the number of includes is not known in advance. So the caller must collect events while the resolver runs, not after `Group.await`. `std.Io.async` may run the task before it returns (`std/Io.zig:2523`), so start the resolver with `std.Io.concurrent`, which can fail with `error.ConcurrencyUnavailable`.
-      - Left: following includes (`.yaml`, then `.yml`), cycle detection, compiling the resolver, and the schema.
+      - Left: the schema.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
    3. `scanning`: reading source metadata.
    4. `execution`: creating directories and copying files.
@@ -60,7 +61,7 @@ Present in the standard library, not yet tried:
 
 The report takes ownership of the manifests and the events. In Zig, give each run an arena allocator and let everything that lives until the report is printed come from it.
 
-## Decisions to make
+## Decided for the schema
 
-- **`items: null` inside an item.** The Rust schema forbids it, but the Rust parser should accept it. The Zig schema writer allows null for every optional field. Either keep that, or add a way to mark this field.
-- **`"default": []` on the manifest's `items`.** Only the Zig schema writes it. It is correct, since the field defaults to an empty list.
+- **Null is allowed for every optional field**, including `items` inside an item. The Rust schema forbids null there, but both parsers accept it.
+- **A field with a default gets `"default"` in the schema**, including the manifest's `items`. The Rust schema leaves it out there only because `ItemKind` does not implement `Serialize`, and schemars writes a default only for types that do (`schemars-1.2.3/src/_private/mod.rs:169-171`).

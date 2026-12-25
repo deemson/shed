@@ -52,7 +52,7 @@ const Parser = struct {
 
     fn parseInto(self: *Parser, node: *const c.yaml_node_t, out: anytype) ParseError!void {
         if (self.path.items.len > max_depth) {
-            try self.report(node, "recursion limit exceeded", .{});
+            try self.report(node, "nested too deeply", .{});
             return error.TooDeep;
         }
 
@@ -149,7 +149,7 @@ const Parser = struct {
         fields_seen: []bool,
     ) ParseError!void {
         const key = self.document.node(pair.key);
-        if (key.type != c.YAML_SCALAR_NODE) return self.failType(key, "field identifier");
+        if (key.type != c.YAML_SCALAR_NODE) return self.failType(key, "a field name");
         const name = scalarText(key);
 
         inline for (@typeInfo(T).@"struct".field_names, 0..) |field_name, i| {
@@ -178,15 +178,15 @@ const Parser = struct {
     }
 
     fn failType(self: *Parser, node: *const c.yaml_node_t, expected: []const u8) ParseError {
-        if (isNull(node)) return self.fail(node, "invalid type: unit value, expected {s}", .{expected});
+        if (isNull(node)) return self.fail(node, "expected {s}, found null", .{expected});
         return switch (node.type) {
             c.YAML_SCALAR_NODE => self.fail(
                 node,
-                "invalid type: string \"{f}\", expected {s}",
-                .{ std.zig.fmtString(scalarText(node)), expected },
+                "expected {s}, found the string \"{f}\"",
+                .{ expected, std.zig.fmtString(scalarText(node)) },
             ),
-            c.YAML_SEQUENCE_NODE => self.fail(node, "invalid type: sequence, expected {s}", .{expected}),
-            c.YAML_MAPPING_NODE => self.fail(node, "invalid type: map, expected {s}", .{expected}),
+            c.YAML_SEQUENCE_NODE => self.fail(node, "expected {s}, found a sequence", .{expected}),
+            c.YAML_MAPPING_NODE => self.fail(node, "expected {s}, found a mapping", .{expected}),
             else => unreachable,
         };
     }
@@ -243,7 +243,7 @@ fn fits(comptime T: type, node: *const c.yaml_node_t) bool {
 fn expectedType(comptime T: type) []const u8 {
     if (T == []const u8) return "a string";
     return switch (@typeInfo(T)) {
-        .@"struct" => "an object",
+        .@"struct" => "a mapping",
         .pointer => "a sequence",
         .optional => |info| expectedType(info.child),
         .@"union" => |info| {
