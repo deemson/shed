@@ -44,7 +44,11 @@ Present in the standard library, not yet tried:
 2. **Phases, in the order a run goes through them.** Each phase takes plain data from the one before it, so each one can be ported and tested alone. Port the unit tests of each phase with it.
    1. `manifest`: reading manifests and their includes, the YAML decoder, the schema.
       - Done: the YAML decoder (`src/yaml.zig`) and `load`, which turns the text of one manifest into a `Manifest` (`src/manifest/yaml.zig`). Unlike the Rust version, it reports every error in the text, not only the first, gives the specific error for a bad item, rejects null in `include`, and accepts a number as an item path.
-      - Left: the resolver, which reads manifest files and follows their includes, and the schema.
+      - Done: the types for resolved manifests, errors and events (`src/manifest/model.zig`). A YAML error holds every diagnostic, not only the first.
+      - Started: the resolver (`src/manifest/Resolver.zig`). It reads the root files, parses them and sends events, but ignores `include`. It has not been compiled or run, nothing calls it, and its layout (a struct that stores the allocator, `io` and the event queue) is not approved yet.
+      - Decided for the resolver: keep the events. Use root paths as given, like the Rust version. Report a missing root manifest as `not_found`, where the Rust version gives an I/O error. No tests for now.
+      - Found in the standard library source: `std.Io.Queue.put` blocks while the queue is full (`std/Io.zig:2389`), and the number of includes is not known in advance. So the caller must collect events while the resolver runs, not after `Group.await`. `std.Io.async` may run the task before it returns (`std/Io.zig:2523`), so start the resolver with `std.Io.concurrent`, which can fail with `error.ConcurrencyUnavailable`.
+      - Left: following includes (`.yaml`, then `.yml`), cycle detection, compiling the resolver, and the schema.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
    3. `scanning`: reading source metadata.
    4. `execution`: creating directories and copying files.
