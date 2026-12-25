@@ -12,6 +12,5 @@ test "libyaml is linked" {
 
 test {
     _ = @import("manifest/yaml.zig");
-    _ = @import("yaml/Document.zig");
-    _ = @import("yaml/parse.zig");
+    _ = @import("yaml.zig");
 }
