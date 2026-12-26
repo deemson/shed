@@ -58,6 +58,48 @@ fn isNameChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
+pub fn order(a: []const u8, b: []const u8) std.math.Order {
+    var a_parts: Parts = .init(a);
+    var b_parts: Parts = .init(b);
+    while (true) {
+        const a_part = a_parts.next() orelse return if (b_parts.next() == null) .eq else .lt;
+        const b_part = b_parts.next() orelse return .gt;
+        switch (std.mem.order(u8, a_part, b_part)) {
+            .eq => {},
+            else => |result| return result,
+        }
+    }
+}
+
+pub fn startsWith(path: []const u8, prefix: []const u8) bool {
+    var path_parts: Parts = .init(path);
+    var prefix_parts: Parts = .init(prefix);
+    while (prefix_parts.next()) |prefix_part| {
+        const path_part = path_parts.next() orelse return false;
+        if (!std.mem.eql(u8, path_part, prefix_part)) return false;
+    }
+    return true;
+}
+
+const Parts = struct {
+    root: ?[]const u8,
+    iterator: std.fs.path.NativeComponentIterator,
+
+    fn init(path: []const u8) Parts {
+        const iterator = std.fs.path.componentIterator(path);
+        return .{ .root = iterator.root(), .iterator = iterator };
+    }
+
+    fn next(self: *Parts) ?[]const u8 {
+        if (self.root) |root| {
+            self.root = null;
+            return root;
+        }
+        const component = self.iterator.next() orelse return null;
+        return component.name;
+    }
+};
+
 fn testEnviron() !Environ.Map {
     var environ: Environ.Map = .init(std.testing.allocator);
     errdefer environ.deinit();

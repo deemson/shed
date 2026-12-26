@@ -4,7 +4,7 @@ const yaml = @import("yaml.zig");
 pub const Item = yaml.Item;
 pub const ItemKind = yaml.ItemKind;
 
-pub const Index = []const usize;
+const Index = @import("../index.zig").Index;
 
 pub const Manifest = struct {
     name: []const u8,

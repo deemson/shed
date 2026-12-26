@@ -15,6 +15,9 @@ test {
     _ = @import("manifest/resolve.zig");
     _ = @import("manifest/yaml.zig");
     _ = @import("path.zig");
+    _ = @import("traversal.zig");
+    _ = @import("traversal/plan.zig");
+    _ = @import("traversal/Planner.zig");
     _ = @import("yaml.zig");
     _ = @import("yaml/parse.zig");
 }

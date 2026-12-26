@@ -8,7 +8,7 @@ const yaml = @import("yaml.zig");
 const model = @import("model.zig");
 const Error = model.Error;
 const Event = model.Event;
-const Index = model.Index;
+const Index = @import("../index.zig").Index;
 const Manifest = model.Manifest;
 
 allocator: Allocator,

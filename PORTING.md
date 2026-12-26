@@ -33,7 +33,7 @@ Present in the standard library, not yet tried:
 | `colored` | `std.Io.Terminal` |
 | `shellexpand` | written in shed: `~` at the start, `$VAR` and `${VAR}`, and an error that names an unset variable |
 | `path-clean` | `std.fs.path.resolveAlloc`: resolves `.` and `..` without touching the filesystem, and joins the parts in the same call |
-| `iradix` | `std.StringArrayHashMap`, with the keys sorted by `std.mem.sort` at the end. shed uses the radix tree only as a sorted map. Compare the keys one path part at a time (`std.fs.path.componentIterator`), not byte by byte, so the order matches the Rust version |
+| `iradix` | `std.array_hash_map.String`, sorted at the end with its own `sort`, comparing keys one path part at a time (`order` in `src/path.zig`), so the order matches the Rust version |
 | `thiserror` | Zig error sets, with details in tagged unions |
 | `build.rs` (version from `git describe`) | `build.zig`, passed to the code with `b.addOptions` |
 | `ratatui`, `ctrlc`, `tokio-util` | none: `main` lists them but does not use them |
@@ -53,6 +53,9 @@ Present in the standard library, not yet tried:
       - Done: the tests of the YAML decoder moved from `src/yaml.zig` to `src/yaml/parse.zig`.
       - Left: the `manifest schema` command, which waits for the CLI library.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
+      - Done: `expand` (`src/path.zig`), which replaces `shellexpand`. Unlike the Rust version, it has no `${VAR:-default}`, `$$` stays `$$`, variable names are ASCII only, a value that isn't valid UTF-8 is accepted, and HOME is the only source of the home directory.
+      - Done: `src/index.zig` and `src/manifest/index.zig`, laid out like Rust's `index.rs` and `manifest/index.rs`.
+      - Done: the planner (`src/traversal/Planner.zig`) and `plan` (`src/traversal/plan.zig`), with types in `src/traversal/model.zig`. Unlike the Rust version, `plan` takes the environment and can fail with `OutOfMemory`.
    3. `scanning`: reading source metadata.
    4. `execution`: creating directories and copying files.
    5. `orchestration` and `reporting`. A `switch` in Zig with no `else` arm must handle every error variant, which keeps the rule that a new variant needs a decision at compile time.
