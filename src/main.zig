@@ -14,6 +14,7 @@ test {
     _ = @import("manifest.zig");
     _ = @import("manifest/resolve.zig");
     _ = @import("manifest/yaml.zig");
+    _ = @import("path.zig");
     _ = @import("yaml.zig");
     _ = @import("yaml/parse.zig");
 }
