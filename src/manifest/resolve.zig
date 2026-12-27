@@ -10,11 +10,12 @@ const testing = @import("testing.zig");
 
 pub fn resolve(
     allocator: Allocator,
+    scratch: Allocator,
     io: Io,
     events: *Io.Queue(Event),
     inputs: []const Resolver.Input,
 ) Resolver.ResolveError![]const Manifest {
-    const resolver: Resolver = .{ .allocator = allocator, .io = io, .events = events };
+    const resolver: Resolver = .{ .allocator = allocator, .scratch = scratch, .io = io, .events = events };
     return resolver.resolve(inputs);
 }
 

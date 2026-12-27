@@ -11,6 +11,7 @@ const Index = @import("../index.zig").Index;
 const Manifest = model.Manifest;
 
 allocator: Allocator,
+scratch: Allocator,
 io: Io,
 events: *Io.Queue(Event),
 
@@ -151,7 +152,7 @@ fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: I
     const text = Io.Dir.cwd().readFileAlloc(
         self.io,
         input.path,
-        self.allocator,
+        self.scratch,
         .unlimited,
     ) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -159,8 +160,9 @@ fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: I
         error.FileNotFound => return self.fail(index, input, .not_found),
         else => return self.fail(index, input, .{ .io = err }),
     };
+    defer self.scratch.free(text);
 
-    const manifest = switch (try yaml.load(self.allocator, text)) {
+    const manifest = switch (try yaml.load(self.allocator, self.scratch, text)) {
         .value => |value| value,
         .diagnostics => |diagnostics| return self.fail(index, input, .{ .yaml = diagnostics }),
     };

@@ -41,7 +41,7 @@ pub fn resolveAndCollect(allocator: Allocator, inputs: []const Input) !Resolved 
     var buffer: [1]Event = undefined;
     var queue: Io.Queue(Event) = .init(&buffer);
 
-    var future = try io.concurrent(resolve, .{ allocator, io, &queue, inputs });
+    var future = try io.concurrent(resolve, .{ allocator, std.testing.allocator, io, &queue, inputs });
 
     var events: std.ArrayList(Event) = .empty;
     while (true) {

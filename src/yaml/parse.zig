@@ -32,7 +32,7 @@ pub fn fromSlice(comptime T: type, allocator: Allocator, text: []const u8) Alloc
     const diagnostic_arena = try createArena(allocator);
     errdefer destroyArena(diagnostic_arena);
 
-    const result = try decode(T, value_arena.allocator(), diagnostic_arena.allocator(), allocator, text);
+    const result = try fromSliceLeaky(T, value_arena.allocator(), diagnostic_arena.allocator(), allocator, text);
     switch (result) {
         .value => {
             destroyArena(diagnostic_arena);
@@ -43,10 +43,6 @@ pub fn fromSlice(comptime T: type, allocator: Allocator, text: []const u8) Alloc
             return .{ .arena = diagnostic_arena, .result = result };
         },
     }
-}
-
-pub fn fromSliceLeaky(comptime T: type, allocator: Allocator, text: []const u8) Allocator.Error!Result(T) {
-    return decode(T, allocator, allocator, allocator, text);
 }
 
 fn createArena(allocator: Allocator) Allocator.Error!*std.heap.ArenaAllocator {
@@ -61,7 +57,7 @@ fn destroyArena(arena: *std.heap.ArenaAllocator) void {
     allocator.destroy(arena);
 }
 
-fn decode(
+pub fn fromSliceLeaky(
     comptime T: type,
     value_allocator: Allocator,
     diagnostic_allocator: Allocator,

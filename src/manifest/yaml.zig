@@ -14,7 +14,7 @@ fn expectManifest(expected: Manifest, text: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
 
-    const actual = try load(arena.allocator(), text);
+    const actual = try load(arena.allocator(), std.testing.allocator, text);
     try std.testing.expectEqualDeep(yaml.Result(Manifest){ .value = expected }, actual);
 }
 
@@ -22,7 +22,7 @@ fn expectError(expected: []const u8, text: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
 
-    const result = try load(arena.allocator(), text);
+    const result = try load(arena.allocator(), std.testing.allocator, text);
     try std.testing.expectEqual(1, result.diagnostics.len);
     try std.testing.expectEqualStrings(expected, result.diagnostics[0].message);
 }
