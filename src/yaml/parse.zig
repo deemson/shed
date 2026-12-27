@@ -21,67 +21,88 @@ pub fn Parsed(comptime T: type) type {
         result: Result(T),
 
         pub fn deinit(self: @This()) void {
-            const allocator = self.arena.child_allocator;
-            self.arena.deinit();
-            allocator.destroy(self.arena);
+            destroyArena(self.arena);
         }
     };
 }
 
 pub fn fromSlice(comptime T: type, allocator: Allocator, text: []const u8) Allocator.Error!Parsed(T) {
-    var parsed: Parsed(T) = .{
-        .arena = try allocator.create(std.heap.ArenaAllocator),
-        .result = undefined,
-    };
-    errdefer allocator.destroy(parsed.arena);
-    parsed.arena.* = .init(allocator);
-    errdefer parsed.arena.deinit();
+    const value_arena = try createArena(allocator);
+    errdefer destroyArena(value_arena);
+    const diagnostic_arena = try createArena(allocator);
+    errdefer destroyArena(diagnostic_arena);
 
-    parsed.result = try decode(T, parsed.arena.allocator(), allocator, text);
-    return parsed;
+    const result = try decode(T, value_arena.allocator(), diagnostic_arena.allocator(), allocator, text);
+    switch (result) {
+        .value => {
+            destroyArena(diagnostic_arena);
+            return .{ .arena = value_arena, .result = result };
+        },
+        .diagnostics => {
+            destroyArena(value_arena);
+            return .{ .arena = diagnostic_arena, .result = result };
+        },
+    }
 }
 
 pub fn fromSliceLeaky(comptime T: type, allocator: Allocator, text: []const u8) Allocator.Error!Result(T) {
-    return decode(T, allocator, allocator, text);
+    return decode(T, allocator, allocator, allocator, text);
 }
 
-fn decode(comptime T: type, allocator: Allocator, scratch: Allocator, text: []const u8) Allocator.Error!Result(T) {
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
+fn createArena(allocator: Allocator) Allocator.Error!*std.heap.ArenaAllocator {
+    const arena = try allocator.create(std.heap.ArenaAllocator);
+    arena.* = .init(allocator);
+    return arena;
+}
+
+fn destroyArena(arena: *std.heap.ArenaAllocator) void {
+    const allocator = arena.child_allocator;
+    arena.deinit();
+    allocator.destroy(arena);
+}
+
+fn decode(
+    comptime T: type,
+    value_allocator: Allocator,
+    diagnostic_allocator: Allocator,
+    scratch: Allocator,
+    text: []const u8,
+) Allocator.Error!Result(T) {
     var diagnostic: Diagnostic = .{};
     var document = Document.init(text, &diagnostic) catch |err| switch (err) {
-        error.InvalidYaml => {
-            try diagnostics.append(allocator, diagnostic);
-            return .{ .diagnostics = diagnostics.items };
-        },
+        error.InvalidYaml => return .{ .diagnostics = try diagnostic_allocator.dupe(Diagnostic, &.{diagnostic}) },
         error.OutOfMemory => |e| return e,
     };
     defer document.deinit();
 
     const root = document.root() orelse {
-        try diagnostics.append(allocator, .{ .message = "document is empty" });
-        return .{ .diagnostics = diagnostics.items };
+        return .{ .diagnostics = try diagnostic_allocator.dupe(Diagnostic, &.{.{ .message = "document is empty" }}) };
     };
 
     var parser: Parser = .{
-        .allocator = allocator,
+        .value_allocator = value_allocator,
+        .diagnostic_allocator = diagnostic_allocator,
         .scratch = scratch,
         .document = &document,
-        .diagnostics = &diagnostics,
     };
+    defer parser.diagnostics.deinit(scratch);
     defer parser.path.deinit(scratch);
     var value: T = undefined;
     parser.parseInto(root, &value) catch |err| switch (err) {
-        error.InvalidYaml, error.TooDeep => return .{ .diagnostics = diagnostics.items },
+        error.InvalidYaml, error.TooDeep => return .{
+            .diagnostics = try diagnostic_allocator.dupe(Diagnostic, parser.diagnostics.items),
+        },
         error.OutOfMemory => |e| return e,
     };
     return .{ .value = value };
 }
 
 const Parser = struct {
-    allocator: Allocator,
+    value_allocator: Allocator,
+    diagnostic_allocator: Allocator,
     scratch: Allocator,
     document: *Document,
-    diagnostics: *std.ArrayList(Diagnostic),
+    diagnostics: std.ArrayList(Diagnostic) = .empty,
     path: std.ArrayList(Diagnostic.PathSegment) = .empty,
 
     const ParseError = Error || error{TooDeep};
@@ -117,7 +138,7 @@ const Parser = struct {
 
     fn parseString(self: *Parser, node: *const c.yaml_node_t) ParseError![]const u8 {
         if (node.type != c.YAML_SCALAR_NODE or isNull(node)) return self.failType(node, comptime expectedType([]const u8));
-        return self.allocator.dupe(u8, scalarText(node));
+        return self.value_allocator.dupe(u8, scalarText(node));
     }
 
     fn parseSlice(self: *Parser, comptime T: type, node: *const c.yaml_node_t) ParseError![]const T {
@@ -126,7 +147,7 @@ const Parser = struct {
 
         const items = node.data.sequence.items;
         const indexes = items.start[0 .. items.top - items.start];
-        const slice = try self.allocator.alloc(T, indexes.len);
+        const slice = try self.value_allocator.alloc(T, indexes.len);
         var failed = false;
         for (indexes, slice, 0..) |index, *item, i| {
             try self.path.append(self.scratch, .{ .index = i });
@@ -243,11 +264,11 @@ const Parser = struct {
         comptime fmt: []const u8,
         args: anytype,
     ) Allocator.Error!void {
-        try self.diagnostics.append(self.allocator, .{
+        try self.diagnostics.append(self.scratch, .{
             .line = node.start_mark.line,
             .column = node.start_mark.column,
-            .path = try self.allocator.dupe(Diagnostic.PathSegment, self.path.items),
-            .message = try std.fmt.allocPrint(self.allocator, fmt, args),
+            .path = try self.diagnostic_allocator.dupe(Diagnostic.PathSegment, self.path.items),
+            .message = try std.fmt.allocPrint(self.diagnostic_allocator, fmt, args),
         });
     }
 };
