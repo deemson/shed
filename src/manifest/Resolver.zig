@@ -3,7 +3,6 @@ const Resolver = @This();
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const Diagnostic = @import("../yaml.zig").Diagnostic;
 const yaml = @import("yaml.zig");
 const model = @import("model.zig");
 const Error = model.Error;
@@ -161,10 +160,9 @@ fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: I
         else => return self.fail(index, input, .{ .io = err }),
     };
 
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
-    const manifest = yaml.load(self.allocator, text, &diagnostics) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidYaml => return self.fail(index, input, .{ .yaml = diagnostics.items }),
+    const manifest = switch (try yaml.load(self.allocator, text)) {
+        .value => |value| value,
+        .diagnostics => |diagnostics| return self.fail(index, input, .{ .yaml = diagnostics }),
     };
 
     const include_stack = try std.mem.concat(self.allocator, []const u8, &.{ stack, &.{input.path} });

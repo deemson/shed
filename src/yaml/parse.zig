@@ -8,42 +8,78 @@ pub const Error = Document.Error;
 
 const max_depth = 128;
 
-pub fn fromSliceLeaky(
-    comptime T: type,
-    allocator: Allocator,
-    text: []const u8,
-    diagnostics: *std.ArrayList(Diagnostic),
-) Error!T {
+pub fn Result(comptime T: type) type {
+    return union(enum) {
+        value: T,
+        diagnostics: []const Diagnostic,
+    };
+}
+
+pub fn Parsed(comptime T: type) type {
+    return struct {
+        arena: *std.heap.ArenaAllocator,
+        result: Result(T),
+
+        pub fn deinit(self: @This()) void {
+            const allocator = self.arena.child_allocator;
+            self.arena.deinit();
+            allocator.destroy(self.arena);
+        }
+    };
+}
+
+pub fn fromSlice(comptime T: type, allocator: Allocator, text: []const u8) Allocator.Error!Parsed(T) {
+    var parsed: Parsed(T) = .{
+        .arena = try allocator.create(std.heap.ArenaAllocator),
+        .result = undefined,
+    };
+    errdefer allocator.destroy(parsed.arena);
+    parsed.arena.* = .init(allocator);
+    errdefer parsed.arena.deinit();
+
+    parsed.result = try decode(T, parsed.arena.allocator(), allocator, text);
+    return parsed;
+}
+
+pub fn fromSliceLeaky(comptime T: type, allocator: Allocator, text: []const u8) Allocator.Error!Result(T) {
+    return decode(T, allocator, allocator, text);
+}
+
+fn decode(comptime T: type, allocator: Allocator, scratch: Allocator, text: []const u8) Allocator.Error!Result(T) {
+    var diagnostics: std.ArrayList(Diagnostic) = .empty;
     var diagnostic: Diagnostic = .{};
     var document = Document.init(text, &diagnostic) catch |err| switch (err) {
         error.InvalidYaml => {
             try diagnostics.append(allocator, diagnostic);
-            return err;
+            return .{ .diagnostics = diagnostics.items };
         },
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
     };
     defer document.deinit();
 
     const root = document.root() orelse {
         try diagnostics.append(allocator, .{ .message = "document is empty" });
-        return error.InvalidYaml;
+        return .{ .diagnostics = diagnostics.items };
     };
 
     var parser: Parser = .{
         .allocator = allocator,
+        .scratch = scratch,
         .document = &document,
-        .diagnostics = diagnostics,
+        .diagnostics = &diagnostics,
     };
+    defer parser.path.deinit(scratch);
     var value: T = undefined;
     parser.parseInto(root, &value) catch |err| switch (err) {
-        error.InvalidYaml, error.TooDeep => return error.InvalidYaml,
-        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidYaml, error.TooDeep => return .{ .diagnostics = diagnostics.items },
+        error.OutOfMemory => |e| return e,
     };
-    return value;
+    return .{ .value = value };
 }
 
 const Parser = struct {
     allocator: Allocator,
+    scratch: Allocator,
     document: *Document,
     diagnostics: *std.ArrayList(Diagnostic),
     path: std.ArrayList(Diagnostic.PathSegment) = .empty,
@@ -93,7 +129,7 @@ const Parser = struct {
         const slice = try self.allocator.alloc(T, indexes.len);
         var failed = false;
         for (indexes, slice, 0..) |index, *item, i| {
-            try self.path.append(self.allocator, .{ .index = i });
+            try self.path.append(self.scratch, .{ .index = i });
             defer _ = self.path.pop();
             self.parseInto(self.document.node(index), item) catch |err| switch (err) {
                 error.InvalidYaml => failed = true,
@@ -157,7 +193,7 @@ const Parser = struct {
                 if (fields_seen[i]) return self.fail(key, "duplicate field `{s}`", .{name});
                 fields_seen[i] = true;
 
-                try self.path.append(self.allocator, .{ .field = field_name });
+                try self.path.append(self.scratch, .{ .field = field_name });
                 defer _ = self.path.pop();
                 return self.parseInto(self.document.node(pair.value), &@field(out, field_name));
             }
@@ -290,25 +326,15 @@ const TestRoot = struct {
 };
 
 fn expectParsed(comptime T: type, expected: T, text: []const u8) !void {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
-
-    const actual = try fromSliceLeaky(T, arena.allocator(), text, &diagnostics);
-    try std.testing.expectEqualDeep(expected, actual);
-    try std.testing.expectEqual(0, diagnostics.items.len);
+    const actual = try fromSlice(T, std.testing.allocator, text);
+    defer actual.deinit();
+    try std.testing.expectEqualDeep(Result(T){ .value = expected }, actual.result);
 }
 
 fn expectDiagnostics(comptime T: type, expected: []const Diagnostic, text: []const u8) !void {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
-
-    try std.testing.expectError(
-        error.InvalidYaml,
-        fromSliceLeaky(T, arena.allocator(), text, &diagnostics),
-    );
-    try std.testing.expectEqualDeep(expected, @as([]const Diagnostic, diagnostics.items));
+    const actual = try fromSlice(T, std.testing.allocator, text);
+    defer actual.deinit();
+    try std.testing.expectEqualDeep(Result(T){ .diagnostics = expected }, actual.result);
 }
 
 test "parses nested values" {
@@ -433,16 +459,12 @@ test "reports every error" {
 }
 
 test "stops at an alias cycle" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
-
-    try std.testing.expectError(error.InvalidYaml, fromSliceLeaky(
+    const parsed = try fromSlice(
         TestRoot,
-        arena.allocator(),
+        std.testing.allocator,
         "nodes: &a\n- {name: x, children: *a}\n- {name: y, children: *a}",
-        &diagnostics,
-    ));
-    try std.testing.expectEqual(1, diagnostics.items.len);
-    try std.testing.expectEqualStrings("nested too deeply", diagnostics.items[0].message);
+    );
+    defer parsed.deinit();
+    try std.testing.expectEqual(1, parsed.result.diagnostics.len);
+    try std.testing.expectEqualStrings("nested too deeply", parsed.result.diagnostics[0].message);
 }

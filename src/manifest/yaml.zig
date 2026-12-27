@@ -1,6 +1,5 @@
 const std = @import("std");
 const yaml = @import("../yaml.zig");
-const Diagnostic = @import("../yaml.zig").Diagnostic;
 
 pub const Manifest = @import("yaml/model.zig").Manifest;
 pub const Item = @import("yaml/model.zig").Item;
@@ -14,20 +13,18 @@ pub fn writeSchema(writer: *std.Io.Writer) std.json.Stringify.Error!void {
 fn expectManifest(expected: Manifest, text: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
 
-    const actual = try load(arena.allocator(), text, &diagnostics);
-    try std.testing.expectEqualDeep(expected, actual);
+    const actual = try load(arena.allocator(), text);
+    try std.testing.expectEqualDeep(yaml.Result(Manifest){ .value = expected }, actual);
 }
 
 fn expectError(expected: []const u8, text: []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    var diagnostics: std.ArrayList(Diagnostic) = .empty;
 
-    try std.testing.expectError(error.InvalidYaml, load(arena.allocator(), text, &diagnostics));
-    try std.testing.expectEqual(1, diagnostics.items.len);
-    try std.testing.expectEqualStrings(expected, diagnostics.items[0].message);
+    const result = try load(arena.allocator(), text);
+    try std.testing.expectEqual(1, result.diagnostics.len);
+    try std.testing.expectEqualStrings(expected, result.diagnostics[0].message);
 }
 
 test "accepts full manifest" {
