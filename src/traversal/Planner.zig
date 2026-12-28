@@ -3,16 +3,17 @@ const Planner = @This();
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Environ = std.process.Environ;
-const manifest_model = @import("../manifest/model.zig");
-const Item = manifest_model.Item;
-const ItemKind = manifest_model.ItemKind;
-const Manifest = manifest_model.Manifest;
+const Item = @import("../manifest.zig").Item;
+const ItemKind = @import("../manifest.zig").ItemKind;
+const Manifest = @import("../manifest.zig").Manifest;
 const expandPath = @import("../path.zig").expand;
 const startsWith = @import("../path.zig").startsWith;
 const model = @import("model.zig");
 const Direction = model.Direction;
 const Error = model.Error;
-const Index = @import("../manifest/index.zig").Index;
+const ManifestIndex = @import("../manifest.zig").Index;
+const Index = @import("../base.zig").Index;
+const IndexSegment = @import("../base.zig").IndexSegment;
 const PathField = model.PathField;
 
 arena: Allocator,
@@ -26,7 +27,7 @@ pub const Entries = std.array_hash_map.String(std.ArrayList(Entry));
 
 pub const Entry = struct {
     dst_root: ?[]const u8,
-    index: Index,
+    index: ManifestIndex,
     src: []const u8,
 };
 
@@ -40,15 +41,15 @@ pub fn plan(self: *Planner, manifests: []const Manifest) Allocator.Error!void {
     try self.planManifests(&.{}, manifests);
 }
 
-fn planManifests(self: *Planner, parent: []const usize, manifests: []const Manifest) Allocator.Error!void {
+fn planManifests(self: *Planner, parent: Index, manifests: []const Manifest) Allocator.Error!void {
     for (manifests, 0..) |manifest, position| {
         try self.planManifest(try self.childIndex(parent, position), manifest);
     }
 }
 
-fn planManifest(self: *Planner, index: []const usize, manifest: Manifest) Allocator.Error!void {
+fn planManifest(self: *Planner, index: Index, manifest: Manifest) Allocator.Error!void {
     const directory = std.fs.path.dirname(manifest.location) orelse "";
-    const full_index: Index = .{ .manifest = index, .item = &.{} };
+    const full_index: ManifestIndex = .{ .manifest = index, .item = &.{} };
 
     const path_value = if (manifest.path) |path| (try self.expand(full_index, .path, path)) orelse return else null;
     defer if (path_value) |value| self.gpa.free(value);
@@ -67,14 +68,14 @@ fn planManifest(self: *Planner, index: []const usize, manifest: Manifest) Alloca
 
 fn planItemKinds(
     self: *Planner,
-    parent: Index,
+    parent: ManifestIndex,
     path_parent: []const u8,
     shed_parent: []const u8,
     dst_root: ?[]const u8,
     item_kinds: []const ItemKind,
 ) Allocator.Error!void {
     for (item_kinds, 0..) |item_kind, position| {
-        const index: Index = .{ .manifest = parent.manifest, .item = try self.childIndex(parent.item, position) };
+        const index: ManifestIndex = .{ .manifest = parent.manifest, .item = try self.childIndex(parent.item, position) };
         switch (item_kind) {
             .item => |item| try self.planItem(index, path_parent, shed_parent, dst_root, item),
             .path => |path| try self.planItem(index, path_parent, shed_parent, dst_root, .{ .path = path }),
@@ -84,7 +85,7 @@ fn planItemKinds(
 
 fn planItem(
     self: *Planner,
-    index: Index,
+    index: ManifestIndex,
     path_parent: []const u8,
     shed_parent: []const u8,
     dst_root: ?[]const u8,
@@ -132,7 +133,7 @@ fn planItem(
     try result.value_ptr.append(self.gpa, .{ .dst_root = dst_root, .index = index, .src = src });
 }
 
-fn expand(self: *Planner, index: Index, field: PathField, value: []const u8) Allocator.Error!?[]const u8 {
+fn expand(self: *Planner, index: ManifestIndex, field: PathField, value: []const u8) Allocator.Error!?[]const u8 {
     var variable: []const u8 = undefined;
     return expandPath(self.gpa, self.environ, value, &variable) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
@@ -143,8 +144,8 @@ fn expand(self: *Planner, index: Index, field: PathField, value: []const u8) All
     };
 }
 
-fn childIndex(self: *Planner, parent: []const usize, position: usize) Allocator.Error![]const usize {
-    const index = try self.arena.alloc(usize, parent.len + 1);
+fn childIndex(self: *Planner, parent: Index, position: usize) Allocator.Error!Index {
+    const index = try self.arena.alloc(IndexSegment, parent.len + 1);
     @memcpy(index[0..parent.len], parent);
     index[parent.len] = position;
     return index;

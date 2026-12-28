@@ -7,7 +7,8 @@ const yaml = @import("yaml.zig");
 const model = @import("model.zig");
 const Error = model.Error;
 const Event = model.Event;
-const Index = @import("../index.zig").Index;
+const Index = @import("../base.zig").Index;
+const IndexSegment = @import("../base.zig").IndexSegment;
 const Manifest = model.Manifest;
 
 arena: Allocator,
@@ -62,7 +63,7 @@ fn resolveInput(
 }
 
 fn startInput(self: Resolver, position: usize, input: Input) ResolveError!Manifest {
-    const index = try self.arena.dupe(usize, &.{position});
+    const index = try self.arena.dupe(IndexSegment, &.{position});
     try self.putEvent(.{ .resolution_started = .{ .index = index } });
     return self.resolveFile(&.{}, index, input);
 }
@@ -111,7 +112,7 @@ fn startInclude(
     location: []const u8,
     name: []const u8,
 ) ResolveError!Manifest {
-    const index = try std.mem.concat(self.arena, usize, &.{ parent_index, &.{position} });
+    const index = try std.mem.concat(self.arena, IndexSegment, &.{ parent_index, &.{position} });
     try self.putEvent(.{ .resolution_started = .{ .index = index } });
 
     const directory = std.fs.path.dirname(location) orelse "";

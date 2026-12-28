@@ -1,8 +1,8 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Environ = std.process.Environ;
-const Manifest = @import("../manifest/model.zig").Manifest;
-const Index = @import("../manifest/index.zig").Index;
+const Manifest = @import("../manifest.zig").Manifest;
+const ManifestIndex = @import("../manifest.zig").Index;
 const manifest_testing = @import("../manifest/testing.zig");
 const model = @import("model.zig");
 const Planner = @import("Planner.zig");
@@ -16,7 +16,7 @@ pub const Error = union(enum) {
     expansion: @FieldType(model.Error, "expansion"),
     non_root_path_shed_both_absolute: @FieldType(model.Error, "non_root_path_shed_both_absolute"),
     absolute_path_without_shed: @FieldType(model.Error, "absolute_path_without_shed"),
-    overlapping_leaves: struct { indexes: []const Index },
+    overlapping_leaves: struct { indexes: []const ManifestIndex },
     destination_outside_root: @FieldType(model.Error, "destination_outside_root"),
 };
 

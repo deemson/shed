@@ -1,6 +1,5 @@
-const manifest_index = @import("../manifest/index.zig");
-const Index = manifest_index.Index;
-const IndexSet = manifest_index.IndexSet;
+const ManifestIndex = @import("../manifest.zig").Index;
+const IndexSet = @import("../manifest.zig").IndexSet;
 
 pub const Direction = enum {
     put,
@@ -37,17 +36,17 @@ pub const Directory = struct {
 };
 
 pub const Leaf = struct {
-    index: Index,
+    index: ManifestIndex,
     src: []const u8,
     dst: []const u8,
 };
 
 pub const Error = union(enum) {
-    expansion: struct { index: Index, field: PathField, variable: []const u8 },
-    non_root_path_shed_both_absolute: struct { index: Index },
-    absolute_path_without_shed: struct { index: Index },
+    expansion: struct { index: ManifestIndex, field: PathField, variable: []const u8 },
+    non_root_path_shed_both_absolute: struct { index: ManifestIndex },
+    absolute_path_without_shed: struct { index: ManifestIndex },
     overlapping_leaves: struct { indexes: IndexSet },
-    destination_outside_root: struct { index: Index, root: []const u8, dst: []const u8 },
+    destination_outside_root: struct { index: ManifestIndex, root: []const u8, dst: []const u8 },
 };
 
 pub const PathField = enum { path, shed };

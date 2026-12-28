@@ -5,6 +5,8 @@ const model = @import("model.zig");
 const Error = model.Error;
 const Event = model.Event;
 const Manifest = model.Manifest;
+const Index = @import("../base.zig").Index;
+const IndexSegment = @import("../base.zig").IndexSegment;
 const Input = @import("Resolver.zig").Input;
 const resolve = @import("resolve.zig").resolve;
 
@@ -62,25 +64,25 @@ pub fn resolveAndCollect(allocator: Allocator, inputs: []const Input) !Resolved 
     return .{ .manifests = manifests, .events = events.items };
 }
 
-pub fn expectStarted(events: []const Event, index: []const usize) !void {
+pub fn expectStarted(events: []const Event, index: Index) !void {
     for (events) |event| switch (event) {
-        .resolution_started => |started| if (std.mem.eql(usize, started.index, index)) return,
+        .resolution_started => |started| if (std.mem.eql(IndexSegment, started.index, index)) return,
         else => {},
     };
     return error.TestUnexpectedResult;
 }
 
-pub fn expectResolved(events: []const Event, index: []const usize) !void {
+pub fn expectResolved(events: []const Event, index: Index) !void {
     for (events) |event| switch (event) {
-        .resolution_finished => |finished| if (std.mem.eql(usize, finished.index, index) and finished.err == null) return,
+        .resolution_finished => |finished| if (std.mem.eql(IndexSegment, finished.index, index) and finished.err == null) return,
         else => {},
     };
     return error.TestUnexpectedResult;
 }
 
-pub fn finishedError(events: []const Event, index: []const usize) !Error {
+pub fn finishedError(events: []const Event, index: Index) !Error {
     for (events) |event| switch (event) {
-        .resolution_finished => |finished| if (std.mem.eql(usize, finished.index, index)) {
+        .resolution_finished => |finished| if (std.mem.eql(IndexSegment, finished.index, index)) {
             return finished.err orelse error.TestUnexpectedResult;
         },
         else => {},
