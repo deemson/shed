@@ -54,9 +54,10 @@ Present in the standard library, not yet tried:
       - Left: the `manifest schema` command, which waits for the CLI library.
    2. `traversal`: turning manifests into a plan. No I/O, so the easiest phase to port.
       - Done: `expand` (`src/path.zig`), which replaces `shellexpand`. Unlike the Rust version, it has no `${VAR:-default}`, `$$` stays `$$`, variable names are ASCII only, a value that isn't valid UTF-8 is accepted, and HOME is the only source of the home directory.
-      - Done: `src/index.zig` and `src/manifest/index.zig`, laid out like Rust's `index.rs` and `manifest/index.rs`.
+      - Done: `src/base.zig` and `src/manifest/index.zig`, laid out like Rust's `index.rs` and `manifest/index.rs`.
       - Done: the planner (`src/traversal/Planner.zig`) and `plan` (`src/traversal/plan.zig`), with types in `src/traversal/model.zig`. Unlike the Rust version, `plan` takes the environment and can fail with `OutOfMemory`.
    3. `scanning`: reading source metadata.
+      - Done: the types (`src/scanning/model.zig`, `src/scanning/index.zig`), the scanner (`src/scanning/Scanner.zig`) and `scan` (`src/scanning/scan.zig`), re-exported from `src/scanning.zig`. The Rust tests are ported, with helpers in `src/scanning/testing.zig`. Unlike the Rust version, `scan` can fail with `OutOfMemory` or `Canceled`, sends `done` even after `OutOfMemory`, and holds I/O errors as Zig errors. There is no `IndexRef`. `Entry.dst` and `contains_unknown` wait for execution and reporting, which use them. The unreadable-entry test restores the permissions even when it fails.
    4. `execution`: creating directories and copying files.
    5. `orchestration` and `reporting`. A `switch` in Zig with no `else` arm must handle every error variant, which keeps the rule that a new variant needs a decision at compile time.
 3. **Release.** Replace `cargo-dist` and the GitHub workflows. The targets stay the same: macOS and Linux (musl), on x86_64 and aarch64. Zig cross-compiles to all four from one machine. Port `flake.nix` here as well: pin Zig 0.17.1, and fetch the dependencies in `build.zig.zon` ahead of the build, since Nix builds have no network. Do this on a machine with Nix.
