@@ -14,20 +14,23 @@ const Planner = @import("Planner.zig");
 const Entry = Planner.Entry;
 
 pub fn plan(
-    allocator: Allocator,
+    arena: Allocator,
+    gpa: Allocator,
     environ: *const Environ.Map,
     direction: Direction,
     manifests: []const Manifest,
 ) Allocator.Error!Plan {
-    var planner: Planner = .{ .allocator = allocator, .environ = environ, .direction = direction };
+    var planner: Planner = .{ .arena = arena, .gpa = gpa, .environ = environ, .direction = direction };
+    defer planner.deinit();
     try planner.plan(manifests);
     planner.entries.sort(SortContext{ .dsts = planner.entries.keys() });
 
-    const leaves = try collectNonOverlappingEntries(allocator, &planner.entries, &planner.errors);
-    try normalizeDstRoots(allocator, leaves);
+    const leaves = try collectNonOverlappingEntries(arena, gpa, &planner.entries, &planner.errors);
+    defer gpa.free(leaves);
+    try normalizeDstRoots(gpa, leaves);
 
     return .{
-        .roots = try buildRoots(allocator, leaves),
+        .roots = try buildRoots(arena, leaves),
         .errors = planner.errors.items,
     };
 }
@@ -46,42 +49,46 @@ const DstEntry = struct {
 };
 
 fn collectNonOverlappingEntries(
-    allocator: Allocator,
+    arena: Allocator,
+    gpa: Allocator,
     entries: *const Planner.Entries,
     errors: *std.ArrayList(Error),
 ) Allocator.Error![]DstEntry {
     const dsts = entries.keys();
     const lists = entries.values();
-    const omitted = try allocator.alloc(bool, dsts.len);
+    const omitted = try gpa.alloc(bool, dsts.len);
+    defer gpa.free(omitted);
     @memset(omitted, false);
     var valid: std.ArrayList(DstEntry) = .empty;
+    errdefer valid.deinit(gpa);
 
     for (dsts, lists, 0..) |dst, entries_at_dst, position| {
         if (omitted[position]) continue;
 
         var indexes: IndexSet = .empty;
-        for (entries_at_dst.items) |entry| try indexes.put(allocator, entry.index, {});
+        for (entries_at_dst.items) |entry| try indexes.put(arena, entry.index, {});
 
         for (dsts[position + 1 ..], lists[position + 1 ..], position + 1..) |descendant_dst, descendant_entries, descendant| {
             if (!startsWith(descendant_dst, dst)) continue;
             omitted[descendant] = true;
-            for (descendant_entries.items) |entry| try indexes.put(allocator, entry.index, {});
+            for (descendant_entries.items) |entry| try indexes.put(arena, entry.index, {});
         }
 
         if (indexes.count() > 1) {
-            try errors.append(allocator, .{ .overlapping_leaves = .{ .indexes = indexes } });
+            try errors.append(arena, .{ .overlapping_leaves = .{ .indexes = indexes } });
         } else {
-            try valid.append(allocator, .{ .dst = dst, .entry = entries_at_dst.items[0] });
+            try valid.append(gpa, .{ .dst = dst, .entry = entries_at_dst.items[0] });
         }
     }
 
-    return valid.items;
+    return valid.toOwnedSlice(gpa);
 }
 
-fn normalizeDstRoots(allocator: Allocator, dst_entries: []DstEntry) Allocator.Error!void {
+fn normalizeDstRoots(gpa: Allocator, dst_entries: []DstEntry) Allocator.Error!void {
     var declared_roots: std.ArrayList([]const u8) = .empty;
+    defer declared_roots.deinit(gpa);
     for (dst_entries) |dst_entry| {
-        if (dst_entry.entry.dst_root) |root| try declared_roots.append(allocator, root);
+        if (dst_entry.entry.dst_root) |root| try declared_roots.append(gpa, root);
     }
 
     for (dst_entries) |*dst_entry| {
@@ -171,7 +178,7 @@ test "groups siblings with full destinations and directories before leaves" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = path_dir, .nodes = &.{
@@ -206,7 +213,7 @@ test "plans two root leaves for get" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{
@@ -237,7 +244,7 @@ test "plans bare leaves under a manifest level path for put" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .put, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .put, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = manifest_directory, .nodes = &.{
@@ -274,7 +281,7 @@ test "plans nested explicit leaves for get" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = path_dir, .nodes = &.{
@@ -309,7 +316,7 @@ test "plans bare leaves under a manifest level path for get" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = path_dir, .nodes = &.{
@@ -351,7 +358,7 @@ test "plans overlapping manifest paths with traversal dependencies for get" {
     const manifests = try testing.resolveManifest(allocator, "manifest", main_manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = path_dir, .nodes = &.{
@@ -397,7 +404,7 @@ test "does not merge manifest paths that only share a common ancestor for get" {
     const manifests = try testing.resolveManifest(allocator, "main-manifest", main_manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{
@@ -435,7 +442,7 @@ test "omits overlapping leaves and plans unrelated leaves for get" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{
@@ -471,7 +478,7 @@ test "omits ancestor and descendant leaves and plans unrelated leaves for get" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{
@@ -508,7 +515,7 @@ test "omits non root items with absolute path and shed and plans unrelated items
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = path_dir, .nodes = &.{
@@ -538,7 +545,7 @@ test "plans normalized manifest shed and item paths for put" {
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .put, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .put, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = app_dir, .nodes = &.{
@@ -569,7 +576,7 @@ test "omits leaves escaping the manifest destination root and plans valid siblin
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .get, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .get, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{.{ .directory = .{ .dst = "/home/user/.config/app", .nodes = &.{
@@ -606,7 +613,7 @@ test "omits items with absolute path and no shed and plans unrelated items for p
     const manifests = try testing.resolveManifest(allocator, "manifest", manifest_path);
     var environ = try testing.environ(allocator);
 
-    const actual = try plan(allocator, &environ, .put, manifests);
+    const actual = try plan(allocator, std.testing.allocator, &environ, .put, manifests);
 
     try testing.expectPlan(allocator, .{
         .roots = &.{

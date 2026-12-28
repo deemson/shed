@@ -43,7 +43,7 @@ Present in the standard library, not yet tried:
 1. **Build setup.** `build.zig` with libyaml and the version from `git describe`. Done.
 2. **Phases, in the order a run goes through them.** Each phase takes plain data from the one before it, so each one can be ported and tested alone. Port the unit tests of each phase with it.
    1. `manifest`: reading manifests and their includes, the YAML decoder, the schema.
-      - Done: the YAML decoder (`src/yaml.zig`) and `load`, which turns the text of one manifest into a `Manifest` (`src/manifest/yaml.zig`). Unlike the Rust version, it reports every error in the text, not only the first, gives the specific error for a bad item, rejects null in `include`, and accepts a number as an item path.
+      - Done: the YAML decoder (`src/yaml.zig`) and `load`, which turns the text of one manifest into a `Manifest` (`src/manifest/yaml.zig`). Unlike the Rust version, it reports every error in the text, not only the first, gives the specific error for a bad item, rejects null in `include`, and accepts a number as an item path. `fromSlice` returns a `Result`, either the value or every diagnostic, instead of failing with an error.
       - Done: the types for resolved manifests, errors and events (`src/manifest/model.zig`). A YAML error holds every diagnostic, not only the first.
       - Done: the resolver (`src/manifest/Resolver.zig`), with includes (`.yaml`, then `.yml`) and cycle detection. It is reached through `resolve` (`src/manifest/resolve.zig`) and re-exported from `src/manifest.zig`. The Rust tests are ported, with helpers in `src/manifest/testing.zig`. Unlike the Rust version, the read-error test expects `not_found`.
       - Done: the decoder's error messages no longer copy serde's. They read "expected A, found B" and use YAML's nouns, sequence and mapping, so `invalid type: unit value, expected a sequence` is now `expected a sequence, found null`. The depth limit reads `nested too deeply`.
@@ -64,7 +64,7 @@ Present in the standard library, not yet tried:
 
 ## Memory
 
-The report takes ownership of the manifests and the events. In Zig, give each run an arena allocator and let everything that lives until the report is printed come from it.
+The report takes ownership of the manifests and the events. In Zig, give each run an arena allocator and let everything that lives until the report is printed come from it. Memory needed only during one step, such as file text or the decoder's working lists, comes from the arena's parent, passed as `gpa`, and is freed when that step ends. This follows `std.zon.parse` (`std/zon/parse.zig:193-197`). `fromSlice` (`src/yaml/parse.zig`), `load`, `resolve` and `plan` take both. `gpa` must be thread-safe, because the resolver's tasks share it.
 
 ## Decided for the schema
 

@@ -15,7 +15,8 @@ const Error = model.Error;
 const Index = @import("../manifest/index.zig").Index;
 const PathField = model.PathField;
 
-allocator: Allocator,
+arena: Allocator,
+gpa: Allocator,
 environ: *const Environ.Map,
 direction: Direction,
 entries: Entries = .empty,
@@ -28,6 +29,11 @@ pub const Entry = struct {
     index: Index,
     src: []const u8,
 };
+
+pub fn deinit(self: *Planner) void {
+    for (self.entries.values()) |*list| list.deinit(self.gpa);
+    self.entries.deinit(self.gpa);
+}
 
 pub fn plan(self: *Planner, manifests: []const Manifest) Allocator.Error!void {
     try self.planManifests(&.{}, manifests);
@@ -43,13 +49,13 @@ fn planManifest(self: *Planner, index: []const usize, manifest: Manifest) Alloca
     const directory = std.fs.path.dirname(manifest.location) orelse "";
     const full_index: Index = .{ .manifest = index, .item = &.{} };
 
-    const path_value = if (manifest.path) |path| (try self.expand(full_index, .path, path)) orelse return else "";
-    const path = try std.fs.path.resolveAlloc(self.allocator, &.{path_value});
+    const path_value = if (manifest.path) |path| (try self.expand(full_index, .path, path)) orelse return else null;
+    defer if (path_value) |value| self.gpa.free(value);
+    const path = try std.fs.path.resolveAlloc(self.arena, &.{path_value orelse ""});
 
-    const shed = if (manifest.shed) |shed| blk: {
-        const shed_value = (try self.expand(full_index, .shed, shed)) orelse return;
-        break :blk try std.fs.path.resolveAlloc(self.allocator, &.{ directory, shed_value });
-    } else try std.fs.path.resolveAlloc(self.allocator, &.{directory});
+    const shed_value = if (manifest.shed) |shed| (try self.expand(full_index, .shed, shed)) orelse return else null;
+    defer if (shed_value) |value| self.gpa.free(value);
+    const shed = try std.fs.path.resolveAlloc(self.arena, &.{ directory, shed_value orelse "" });
 
     try self.planManifests(index, manifest.manifests);
 
@@ -84,23 +90,25 @@ fn planItem(
     item: Item,
 ) Allocator.Error!void {
     const item_path = (try self.expand(index, .path, item.path)) orelse return;
+    defer self.gpa.free(item_path);
     const item_shed = if (item.shed) |shed| (try self.expand(index, .shed, shed)) orelse return else null;
+    defer if (item_shed) |shed| self.gpa.free(shed);
 
     const path_is_absolute = std.fs.path.isAbsolute(item_path);
     const shed_is_absolute = if (item_shed) |shed| std.fs.path.isAbsolute(shed) else false;
 
     if (path_is_absolute and item_shed == null) {
-        try self.errors.append(self.allocator, .{ .absolute_path_without_shed = .{ .index = index } });
+        try self.errors.append(self.arena, .{ .absolute_path_without_shed = .{ .index = index } });
         return;
     }
 
     if (index.item.len > 1 and path_is_absolute and shed_is_absolute) {
-        try self.errors.append(self.allocator, .{ .non_root_path_shed_both_absolute = .{ .index = index } });
+        try self.errors.append(self.arena, .{ .non_root_path_shed_both_absolute = .{ .index = index } });
         return;
     }
 
-    const path = try std.fs.path.resolveAlloc(self.allocator, &.{ path_parent, item_path });
-    const shed = try std.fs.path.resolveAlloc(self.allocator, &.{ shed_parent, item_shed orelse item_path });
+    const path = try std.fs.path.resolveAlloc(self.arena, &.{ path_parent, item_path });
+    const shed = try std.fs.path.resolveAlloc(self.arena, &.{ shed_parent, item_shed orelse item_path });
 
     if (item.items) |children| {
         const child_dst_root = dst_root orelse self.direction.dst(path, shed);
@@ -113,29 +121,29 @@ fn planItem(
 
     if (dst_root) |root| {
         if (!startsWith(dst, root)) {
-            try self.errors.append(self.allocator, .{ .destination_outside_root = .{ .index = index, .root = root, .dst = dst } });
+            try self.errors.append(self.arena, .{ .destination_outside_root = .{ .index = index, .root = root, .dst = dst } });
             return;
         }
     }
 
-    const result = try self.entries.getOrPut(self.allocator, dst);
+    const result = try self.entries.getOrPut(self.gpa, dst);
     if (!result.found_existing) result.value_ptr.* = .empty;
-    try result.value_ptr.append(self.allocator, .{ .dst_root = dst_root, .index = index, .src = src });
+    try result.value_ptr.append(self.gpa, .{ .dst_root = dst_root, .index = index, .src = src });
 }
 
 fn expand(self: *Planner, index: Index, field: PathField, value: []const u8) Allocator.Error!?[]const u8 {
     var variable: []const u8 = undefined;
-    return expandPath(self.allocator, self.environ, value, &variable) catch |err| switch (err) {
+    return expandPath(self.gpa, self.environ, value, &variable) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         error.UnsetVariable => {
-            try self.errors.append(self.allocator, .{ .expansion = .{ .index = index, .field = field, .variable = variable } });
+            try self.errors.append(self.arena, .{ .expansion = .{ .index = index, .field = field, .variable = variable } });
             return null;
         },
     };
 }
 
 fn childIndex(self: *Planner, parent: []const usize, position: usize) Allocator.Error![]const usize {
-    const index = try self.allocator.alloc(usize, parent.len + 1);
+    const index = try self.arena.alloc(usize, parent.len + 1);
     @memcpy(index[0..parent.len], parent);
     index[parent.len] = position;
     return index;
@@ -156,7 +164,8 @@ test "preserves a declared manifest destination root" {
         .items = &.{ .{ .path = "a" }, .{ .path = "b" } },
     };
 
-    var planner: Planner = .{ .allocator = allocator, .environ = &environ, .direction = .get };
+    var planner: Planner = .{ .arena = allocator, .gpa = std.testing.allocator, .environ = &environ, .direction = .get };
+    defer planner.deinit();
     try planner.plan(&.{manifest});
 
     try std.testing.expectEqual(0, planner.errors.items.len);
@@ -181,7 +190,8 @@ test "does not infer a destination root from a common ancestor" {
         },
     };
 
-    var planner: Planner = .{ .allocator = allocator, .environ = &environ, .direction = .get };
+    var planner: Planner = .{ .arena = allocator, .gpa = std.testing.allocator, .environ = &environ, .direction = .get };
+    defer planner.deinit();
     try planner.plan(&.{manifest});
 
     try std.testing.expectEqual(0, planner.errors.items.len);
@@ -208,7 +218,8 @@ test "expands manifest root and normalizes joined item paths" {
         },
     };
 
-    var planner: Planner = .{ .allocator = allocator, .environ = &environ, .direction = .get };
+    var planner: Planner = .{ .arena = allocator, .gpa = std.testing.allocator, .environ = &environ, .direction = .get };
+    defer planner.deinit();
     try planner.plan(&.{manifest});
 
     try std.testing.expectEqual(0, planner.errors.items.len);
@@ -232,7 +243,8 @@ test "expands the item path on the shed side without a shed" {
     };
 
     for ([_]Direction{ .put, .get }) |direction| {
-        var planner: Planner = .{ .allocator = allocator, .environ = &environ, .direction = direction };
+        var planner: Planner = .{ .arena = allocator, .gpa = std.testing.allocator, .environ = &environ, .direction = direction };
+        defer planner.deinit();
         try planner.plan(&.{manifest});
 
         const dst_root = direction.dst("/config", "/shed");
