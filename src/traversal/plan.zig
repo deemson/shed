@@ -8,6 +8,7 @@ const model = @import("model.zig");
 const Direction = model.Direction;
 const Error = model.Error;
 const IndexSet = @import("../manifest/index.zig").IndexSet;
+const Leaf = model.Leaf;
 const Node = model.Node;
 const Plan = model.Plan;
 const Planner = @import("Planner.zig");
@@ -29,9 +30,12 @@ pub fn plan(
     defer gpa.free(leaves);
     try normalizeDstRoots(gpa, leaves);
 
+    var roots = try buildRoots(gpa, leaves);
+    defer freeNodes(gpa, &roots);
+
     return .{
-        .roots = try buildRoots(arena, leaves),
-        .errors = planner.errors.items,
+        .roots = try copyNodes(arena, roots.items),
+        .errors = try arena.dupe(Error, planner.errors.items),
     };
 }
 
@@ -75,7 +79,7 @@ fn collectNonOverlappingEntries(
         }
 
         if (indexes.count() > 1) {
-            try errors.append(arena, .{ .overlapping_leaves = .{ .indexes = indexes } });
+            try errors.append(gpa, .{ .overlapping_leaves = .{ .indexes = indexes } });
         } else {
             try valid.append(gpa, .{ .dst = dst, .entry = entries_at_dst.items[0] });
         }
@@ -101,14 +105,20 @@ fn normalizeDstRoots(gpa: Allocator, dst_entries: []DstEntry) Allocator.Error!vo
     }
 }
 
-fn buildRoots(allocator: Allocator, dst_entries: []const DstEntry) Allocator.Error![]const Node {
-    var roots: std.ArrayList(Node) = .empty;
+const WipNode = union(enum) {
+    directory: struct { dst: []const u8, nodes: std.ArrayList(WipNode) },
+    leaf: Leaf,
+};
+
+fn buildRoots(gpa: Allocator, dst_entries: []const DstEntry) Allocator.Error!std.ArrayList(WipNode) {
+    var roots: std.ArrayList(WipNode) = .empty;
+    errdefer freeNodes(gpa, &roots);
 
     for (dst_entries) |dst_entry| {
-        const leaf: Node = .{ .leaf = .{ .index = dst_entry.entry.index, .src = dst_entry.entry.src, .dst = dst_entry.dst } };
+        const leaf: WipNode = .{ .leaf = .{ .index = dst_entry.entry.index, .src = dst_entry.entry.src, .dst = dst_entry.dst } };
 
         const dst_root = dst_entry.entry.dst_root orelse {
-            try roots.append(allocator, leaf);
+            try roots.append(gpa, leaf);
             continue;
         };
 
@@ -118,17 +128,17 @@ fn buildRoots(allocator: Allocator, dst_entries: []const DstEntry) Allocator.Err
                 .leaf => {},
             }
         } else blk: {
-            try roots.append(allocator, .{ .directory = .{ .dst = dst_root, .nodes = .empty } });
+            try roots.append(gpa, .{ .directory = .{ .dst = dst_root, .nodes = .empty } });
             break :blk &roots.items[roots.items.len - 1].directory.nodes;
         };
 
-        try insertLeaf(allocator, nodes, dst_root, leaf);
+        try insertLeaf(gpa, nodes, dst_root, leaf);
     }
 
-    return roots.items;
+    return roots;
 }
 
-fn insertLeaf(allocator: Allocator, nodes: *std.ArrayList(Node), root: []const u8, leaf: Node) Allocator.Error!void {
+fn insertLeaf(gpa: Allocator, nodes: *std.ArrayList(WipNode), root: []const u8, leaf: WipNode) Allocator.Error!void {
     var children = nodes;
     var components = std.fs.path.componentIterator(leaf.leaf.dst);
 
@@ -145,13 +155,33 @@ fn insertLeaf(allocator: Allocator, nodes: *std.ArrayList(Node), root: []const u
             const position = for (children.items, 0..) |node, position| {
                 if (node == .leaf) break position;
             } else children.items.len;
-            try children.insert(allocator, position, .{ .directory = .{ .dst = component.path, .nodes = .empty } });
+            try children.insert(gpa, position, .{ .directory = .{ .dst = component.path, .nodes = .empty } });
             break :blk position;
         };
         children = &children.items[position].directory.nodes;
     }
 
-    try children.append(allocator, leaf);
+    try children.append(gpa, leaf);
+}
+
+fn copyNodes(arena: Allocator, nodes: []const WipNode) Allocator.Error![]const Node {
+    const copied = try arena.alloc(Node, nodes.len);
+    for (nodes, copied) |node, *result| result.* = switch (node) {
+        .directory => |directory| .{ .directory = .{
+            .dst = directory.dst,
+            .nodes = try copyNodes(arena, directory.nodes.items),
+        } },
+        .leaf => |leaf| .{ .leaf = leaf },
+    };
+    return copied;
+}
+
+fn freeNodes(gpa: Allocator, nodes: *std.ArrayList(WipNode)) void {
+    for (nodes.items) |*node| switch (node.*) {
+        .directory => |*directory| freeNodes(gpa, &directory.nodes),
+        .leaf => {},
+    };
+    nodes.deinit(gpa);
 }
 
 const manifest_testing = @import("../manifest/testing.zig");

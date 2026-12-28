@@ -8,13 +8,8 @@ const model = @import("model.zig");
 const Planner = @import("Planner.zig");
 
 pub const Plan = struct {
-    roots: []const Node,
+    roots: []const model.Node,
     errors: []const Error,
-};
-
-pub const Node = union(enum) {
-    directory: struct { dst: []const u8, nodes: []const Node },
-    leaf: model.Leaf,
 };
 
 pub const Error = union(enum) {
@@ -53,19 +48,7 @@ pub fn expectPlan(allocator: Allocator, expected: Plan, actual: model.Plan) !voi
         .overlapping_leaves => |overlap| .{ .overlapping_leaves = .{ .indexes = overlap.indexes.keys() } },
         inline else => |payload, tag| @unionInit(Error, @tagName(tag), payload),
     };
-    try std.testing.expectEqualDeep(expected, Plan{ .roots = try convertNodes(allocator, actual.roots), .errors = errors });
-}
-
-fn convertNodes(allocator: Allocator, nodes: []const model.Node) Allocator.Error![]const Node {
-    const converted = try allocator.alloc(Node, nodes.len);
-    for (nodes, converted) |node, *result| result.* = switch (node) {
-        .directory => |directory| .{ .directory = .{
-            .dst = directory.dst,
-            .nodes = try convertNodes(allocator, directory.nodes.items),
-        } },
-        .leaf => |leaf| .{ .leaf = leaf },
-    };
-    return converted;
+    try std.testing.expectEqualDeep(expected, Plan{ .roots = actual.roots, .errors = errors });
 }
 
 pub fn expectEntries(allocator: Allocator, expected: []const DstEntries, actual: Planner.Entries) !void {

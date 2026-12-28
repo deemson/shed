@@ -33,6 +33,7 @@ pub const Entry = struct {
 pub fn deinit(self: *Planner) void {
     for (self.entries.values()) |*list| list.deinit(self.gpa);
     self.entries.deinit(self.gpa);
+    self.errors.deinit(self.gpa);
 }
 
 pub fn plan(self: *Planner, manifests: []const Manifest) Allocator.Error!void {
@@ -98,12 +99,12 @@ fn planItem(
     const shed_is_absolute = if (item_shed) |shed| std.fs.path.isAbsolute(shed) else false;
 
     if (path_is_absolute and item_shed == null) {
-        try self.errors.append(self.arena, .{ .absolute_path_without_shed = .{ .index = index } });
+        try self.errors.append(self.gpa, .{ .absolute_path_without_shed = .{ .index = index } });
         return;
     }
 
     if (index.item.len > 1 and path_is_absolute and shed_is_absolute) {
-        try self.errors.append(self.arena, .{ .non_root_path_shed_both_absolute = .{ .index = index } });
+        try self.errors.append(self.gpa, .{ .non_root_path_shed_both_absolute = .{ .index = index } });
         return;
     }
 
@@ -121,7 +122,7 @@ fn planItem(
 
     if (dst_root) |root| {
         if (!startsWith(dst, root)) {
-            try self.errors.append(self.arena, .{ .destination_outside_root = .{ .index = index, .root = root, .dst = dst } });
+            try self.errors.append(self.gpa, .{ .destination_outside_root = .{ .index = index, .root = root, .dst = dst } });
             return;
         }
     }
@@ -136,7 +137,7 @@ fn expand(self: *Planner, index: Index, field: PathField, value: []const u8) All
     return expandPath(self.gpa, self.environ, value, &variable) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         error.UnsetVariable => {
-            try self.errors.append(self.arena, .{ .expansion = .{ .index = index, .field = field, .variable = variable } });
+            try self.errors.append(self.gpa, .{ .expansion = .{ .index = index, .field = field, .variable = variable } });
             return null;
         },
     };

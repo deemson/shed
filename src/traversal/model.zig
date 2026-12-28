@@ -1,5 +1,3 @@
-const std = @import("std");
-
 const manifest_index = @import("../manifest/index.zig");
 const Index = manifest_index.Index;
 const IndexSet = manifest_index.IndexSet;
@@ -35,7 +33,7 @@ pub const Node = union(enum) {
 
 pub const Directory = struct {
     dst: []const u8,
-    nodes: std.ArrayList(Node),
+    nodes: []const Node,
 };
 
 pub const Leaf = struct {
