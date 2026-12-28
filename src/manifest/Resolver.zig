@@ -10,8 +10,8 @@ const Event = model.Event;
 const Index = @import("../index.zig").Index;
 const Manifest = model.Manifest;
 
-allocator: Allocator,
-scratch: Allocator,
+arena: Allocator,
+gpa: Allocator,
 io: Io,
 events: *Io.Queue(Event),
 
@@ -35,7 +35,8 @@ pub fn resolve(self: Resolver, inputs: []const Input) ResolveError![]const Manif
 }
 
 fn resolveInputs(self: Resolver, inputs: []const Input) ResolveError![]const Manifest {
-    const slots = try self.allocator.alloc(Allocator.Error!Manifest, inputs.len);
+    const slots = try self.gpa.alloc(Allocator.Error!Manifest, inputs.len);
+    defer self.gpa.free(slots);
 
     var group: Io.Group = .init;
     for (inputs, slots, 0..) |input, *slot, position| {
@@ -61,7 +62,7 @@ fn resolveInput(
 }
 
 fn startInput(self: Resolver, position: usize, input: Input) ResolveError!Manifest {
-    const index = try self.allocator.dupe(usize, &.{position});
+    const index = try self.arena.dupe(usize, &.{position});
     try self.putEvent(.{ .resolution_started = .{ .index = index } });
     return self.resolveFile(&.{}, index, input);
 }
@@ -73,7 +74,8 @@ fn resolveIncludes(
     location: []const u8,
     names: []const []const u8,
 ) ResolveError![]const Manifest {
-    const slots = try self.allocator.alloc(Allocator.Error!Manifest, names.len);
+    const slots = try self.gpa.alloc(Allocator.Error!Manifest, names.len);
+    defer self.gpa.free(slots);
 
     var group: Io.Group = .init;
     for (names, slots, 0..) |name, *slot, position| {
@@ -109,7 +111,7 @@ fn startInclude(
     location: []const u8,
     name: []const u8,
 ) ResolveError!Manifest {
-    const index = try std.mem.concat(self.allocator, usize, &.{ parent_index, &.{position} });
+    const index = try std.mem.concat(self.arena, usize, &.{ parent_index, &.{position} });
     try self.putEvent(.{ .resolution_started = .{ .index = index } });
 
     const directory = std.fs.path.dirname(location) orelse "";
@@ -133,13 +135,13 @@ fn startInclude(
 }
 
 fn candidatePath(self: Resolver, directory: []const u8, name: []const u8, extension: []const u8) Allocator.Error![]const u8 {
-    const file = try std.fmt.allocPrint(self.allocator, "{s}.{s}", .{ name, extension });
+    const file = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ name, extension });
     if (std.fs.path.isAbsolute(file)) return file;
-    return std.fs.path.join(self.allocator, &.{ directory, file });
+    return std.fs.path.join(self.arena, &.{ directory, file });
 }
 
 fn realPath(self: Resolver, path: []const u8) Io.Dir.RealPathFileAllocError![]const u8 {
-    return Io.Dir.cwd().realPathFileAlloc(self.io, path, self.allocator);
+    return Io.Dir.cwd().realPathFileAlloc(self.io, path, self.arena);
 }
 
 fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: Input) ResolveError!Manifest {
@@ -152,7 +154,7 @@ fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: I
     const text = Io.Dir.cwd().readFileAlloc(
         self.io,
         input.path,
-        self.scratch,
+        self.gpa,
         .unlimited,
     ) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -160,14 +162,15 @@ fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: I
         error.FileNotFound => return self.fail(index, input, .not_found),
         else => return self.fail(index, input, .{ .io = err }),
     };
-    defer self.scratch.free(text);
+    defer self.gpa.free(text);
 
-    const manifest = switch (try yaml.load(self.allocator, self.scratch, text)) {
+    const manifest = switch (try yaml.load(self.arena, self.gpa, text)) {
         .value => |value| value,
         .diagnostics => |diagnostics| return self.fail(index, input, .{ .yaml = diagnostics }),
     };
 
-    const include_stack = try std.mem.concat(self.allocator, []const u8, &.{ stack, &.{input.path} });
+    const include_stack = try std.mem.concat(self.gpa, []const u8, &.{ stack, &.{input.path} });
+    defer self.gpa.free(include_stack);
     const manifests = try self.resolveIncludes(include_stack, index, input.path, manifest.include);
 
     try self.putEvent(.{ .resolution_finished = .{ .index = index, .err = null } });
@@ -182,7 +185,7 @@ fn resolveFile(self: Resolver, stack: []const []const u8, index: Index, input: I
 }
 
 fn collect(self: Resolver, slots: []const Allocator.Error!Manifest) Allocator.Error![]const Manifest {
-    const manifests = try self.allocator.alloc(Manifest, slots.len);
+    const manifests = try self.arena.alloc(Manifest, slots.len);
     for (manifests, slots) |*manifest, slot| manifest.* = try slot;
     return manifests;
 }

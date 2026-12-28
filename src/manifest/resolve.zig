@@ -9,13 +9,13 @@ const Resolver = @import("Resolver.zig");
 const testing = @import("testing.zig");
 
 pub fn resolve(
-    allocator: Allocator,
-    scratch: Allocator,
+    arena: Allocator,
+    gpa: Allocator,
     io: Io,
     events: *Io.Queue(Event),
     inputs: []const Resolver.Input,
 ) Resolver.ResolveError![]const Manifest {
-    const resolver: Resolver = .{ .allocator = allocator, .scratch = scratch, .io = io, .events = events };
+    const resolver: Resolver = .{ .arena = arena, .gpa = gpa, .io = io, .events = events };
     return resolver.resolve(inputs);
 }
 
