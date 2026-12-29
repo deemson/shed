@@ -11,6 +11,16 @@ pub const Entry = union(enum) {
     directory: struct { dst: []const u8, entries: []const Entry },
     file: struct { src: []const u8, dst: []const u8 },
     unknown: struct { src: []const u8, dst: []const u8 },
+
+    pub fn containsUnknown(self: Entry) bool {
+        return switch (self) {
+            .directory => |directory| for (directory.entries) |entry| {
+                if (entry.containsUnknown()) break true;
+            } else false,
+            .file => false,
+            .unknown => true,
+        };
+    }
 };
 
 pub const Error = union(enum) {

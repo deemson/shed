@@ -11,6 +11,8 @@ test "libyaml is linked" {
 }
 
 test {
+    _ = @import("execution.zig");
+    _ = @import("execution/execute.zig");
     _ = @import("manifest.zig");
     _ = @import("manifest/resolve.zig");
     _ = @import("manifest/yaml.zig");
