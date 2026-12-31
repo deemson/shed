@@ -1,9 +1,19 @@
 const std = @import("std");
 const build_info = @import("build_info");
 const yaml_c = @import("yaml_c");
+const cli = @import("cli.zig");
 
-pub fn main() void {
-    std.debug.print("shed {s}\n", .{build_info.version});
+pub fn main(init: std.process.Init) !u8 {
+    const command = cli.parse(init.io, init.arena.allocator(), init.minimal.args) catch |err| switch (err) {
+        error.Usage => return 2,
+        else => |e| return e,
+    } orelse return 0;
+
+    switch (command) {
+        .sync => |sync| std.debug.print("{any}\n", .{sync}),
+        .manifest_schema => std.debug.print("manifest schema\n", .{}),
+    }
+    return 0;
 }
 
 test "libyaml is linked" {
@@ -11,6 +21,7 @@ test "libyaml is linked" {
 }
 
 test {
+    _ = @import("cli.zig");
     _ = @import("execution.zig");
     _ = @import("execution/execute.zig");
     _ = @import("manifest.zig");

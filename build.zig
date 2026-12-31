@@ -33,6 +33,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "yaml_c", .module = yaml_c.createModule() },
             .{ .name = "build_info", .module = addBuildInfo(b) },
+            .{ .name = "clap", .module = b.dependency("clap", .{}).module("clap") },
         },
     });
     exe_module.linkLibrary(libyaml.library);

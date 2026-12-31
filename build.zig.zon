@@ -8,6 +8,10 @@
             .url = "git+https://github.com/yaml/libyaml?ref=0.2.7#1ebd83d894d4fc476a23977e85a2164c28aadf6b",
             .hash = "N-V-__8AAHO8CgBW61ftz84glMw2GE18BZFmg1zAc3sq8K25",
         },
+        .clap = .{
+            .url = "git+https://github.com/Hejsil/zig-clap?ref=0.13.0#16536116d63546662a96e7b8d6111334704206dc",
+            .hash = "clap-0.13.0-oBajB4XpAQDFFwkiIozDJLhwuw9fNbXmKCDt9auWzzWr",
+        },
     },
     .paths = .{
         "build",
